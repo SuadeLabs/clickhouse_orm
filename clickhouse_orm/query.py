@@ -62,10 +62,10 @@ class SimpleOperator(Operator):
 class InOperator(Operator):
     """
     An operator that implements IN.
-    Accepts 3 different types of values:
-    - a list or tuple of simple values
-    - a string (used verbatim as the contents of the parenthesis)
+    Accepts 2 different types of values:
+    - a list, tuple or other iterable of simple values
     - a queryset (subquery)
+    Strings are rejected, since it is ambiguous whether they are a single value or SQL.
     """
 
     def to_sql(self, model_cls, field_name, value):
@@ -73,7 +73,10 @@ class InOperator(Operator):
         if isinstance(value, QuerySet):
             value = value.as_sql()
         elif isinstance(value, str):
-            pass
+            raise TypeError(
+                "IN filter on `%s` got a string: pass a list or tuple of values, or a queryset for a subquery"
+                % field_name
+            )
         else:
             value = comma_join([self._value_to_sql(field, v) for v in value])
         return "%s IN (%s)" % (field_name, value)
@@ -92,19 +95,16 @@ class LikeOperator(Operator):
     def to_sql(self, model_cls, field_name, value):
         field = getattr(model_cls, field_name)
         value = self._value_to_sql(field, value, quote=False)
+        # The value is escaped as a string, but LIKE metacharacters must be escaped in the string's contents. So unescape
+        # it, and escape the whole pattern last: otherwise a quote in the value could end the string (SQL injection).
+        text = value if value == "\\N" else unescape(value)
+        text = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = escape(self._pattern.format(text), quote=False)
         params = active_params()
-        if params is not None and value != "\\N":
-            text = unescape(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = params.bind(escape(self._pattern.format(text), quote=False), "String")
-            if self._case_sensitive:
-                return "%s LIKE %s" % (field_name, pattern)
-            return "lowerUTF8(%s) LIKE lowerUTF8(%s)" % (field_name, pattern)
-        value = value.replace("\\", "\\\\").replace("%", "\\\\%").replace("_", "\\\\_")
-        pattern = self._pattern.format(value)
+        pattern = "'%s'" % pattern if params is None else params.bind(pattern, "String")
         if self._case_sensitive:
-            return "%s LIKE '%s'" % (field_name, pattern)
-        else:
-            return "lowerUTF8(%s) LIKE lowerUTF8('%s')" % (field_name, pattern)
+            return "%s LIKE %s" % (field_name, pattern)
+        return "lowerUTF8(%s) LIKE lowerUTF8(%s)" % (field_name, pattern)
 
 
 class IExactOperator(Operator):

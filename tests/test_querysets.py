@@ -49,6 +49,38 @@ class QuerySetTestCase(TestCaseWithData):
         self.assertTrue(qs.filter(first_name="Connor"))
         self.assertFalse(qs.filter(first_name="Willy"))
 
+    def test_like_operators_special_characters(self):
+        # The database's own names contain none of these values, so each filter must match only the inserted row
+        values = ["'", "\\", "\\'", "''", "%", "_", "\\%", "\n", "\t", "{}", "É", "') OR 1=1 -- "]
+        self.database.insert([Person(first_name="<%s>" % value, last_name=str(i)) for i, value in enumerate(values)])
+        operators = {
+            "contains": "%s",
+            "startswith": "<%s",
+            "endswith": "%s>",
+            "icontains": "%s",
+            "istartswith": "<%s",
+            "iendswith": "%s>",
+        }
+        for operator, template in operators.items():
+            for value in values:
+                text = template % value
+                expected = [str(i) for i, v in enumerate(values) if text in "<%s>" % v]
+                for qs in (Person.objects_in(self.database), Person.objects_in(self.database).parameterized()):
+                    qs = qs.filter(**{"first_name__" + operator: text})
+                    with self.subTest(sql=qs.as_sql()):
+                        self.assertEqual(sorted(p.last_name for p in qs), sorted(expected))
+
+    def test_like_operators_escaping(self):
+        qs = Person.objects_in(self.database)
+        # A quote in the value must not end the string
+        self.assertEqual(
+            qs.filter(first_name__startswith="') OR 1=1 -- ").conditions_as_sql(), r"first_name LIKE '\') OR 1=1 -- %'"
+        )
+        self.assertEqual(
+            qs.filter(first_name__icontains=r"a'\%_").conditions_as_sql(),
+            r"lowerUTF8(first_name) LIKE lowerUTF8('%a\'\\\\\\%\\_%')",
+        )
+
     def test_filter_null_value(self):
         qs = Person.objects_in(self.database)
         self._test_qs(qs.filter(passport=None), 98)
@@ -67,8 +99,7 @@ class QuerySetTestCase(TestCaseWithData):
         self._test_qs(qs.filter(first_name__lte="Adam"), 2)
         self._test_qs(qs.filter(first_name__in=("Connor", "Courtney")), 3)  # in tuple
         self._test_qs(qs.filter(first_name__in=["Connor", "Courtney"]), 3)  # in list
-        self._test_qs(qs.filter(first_name__in="'Connor', 'Courtney'"), 3)  # in string
-        self._test_qs(qs.filter(first_name__not_in="'Connor', 'Courtney'"), 97)
+        self._test_qs(qs.filter(first_name__not_in=["Connor", "Courtney"]), 97)
         self._test_qs(qs.filter(first_name__contains="sh"), 3)  # case sensitive
         self._test_qs(qs.filter(first_name__icontains="sh"), 6)  # case insensitive
         self._test_qs(qs.filter(first_name__startswith="le"), 0)  # case sensitive
@@ -173,9 +204,17 @@ class QuerySetTestCase(TestCaseWithData):
 
     def test_in_subquery(self):
         qs = Person.objects_in(self.database)
-        self._test_qs(qs.filter(height__in="SELECT max(height) FROM $table"), 2)
+        self._test_qs(qs.filter(height__in=qs.aggregate(max_height=F.max(Person.height))), 2)
         self._test_qs(qs.filter(first_name__in=qs.only("last_name")), 2)
         self._test_qs(qs.filter(first_name__not_in=qs.only("last_name")), 98)
+
+    def test_in_rejects_strings(self):
+        for qs in (Person.objects_in(self.database), Person.objects_in(self.database).parameterized()):
+            for operator in ("in", "not_in"):
+                for value in ("Connor", "'Connor', 'Courtney'", "SELECT max(height) FROM $table", ""):
+                    with self.subTest(operator=operator, value=value, parameterized=qs._parameterized):
+                        with self.assertRaisesRegex(TypeError, "first_name"):
+                            list(qs.filter(**{"first_name__" + operator: value}))
 
     def _insert_sample_model(self):
         self.database.create_table(SampleModel)

@@ -97,8 +97,8 @@ Below are all the supported operators.
 | `lt`           | `field < value`                              |                                    |
 | `lte`          | `field <= value`                             |                                    |
 | `between`      | `field BETWEEN value1 AND value2`            |                                    |
-| `in`           | `field IN (values)`                          |                                    |
-| `not_in`       | `field NOT IN (values)`                      |                                    |
+| `in`           | `field IN (values)`                          | List/tuple of values, or queryset  |
+| `not_in`       | `field NOT IN (values)`                      | List/tuple of values, or queryset  |
 | `contains`     | `field LIKE '%value%'`                       | For string fields only             |
 | `startswith`   | `field LIKE 'value%'`                        | For string fields only             |
 | `endswith`     | `field LIKE '%value'`                        | For string fields only             |
@@ -106,6 +106,12 @@ Below are all the supported operators.
 | `istartswith`  | `lowerUTF8(field) LIKE lowerUTF8('value%')`  | For string fields only             |
 | `iendswith`    | `lowerUTF8(field) LIKE lowerUTF8('%value')`  | For string fields only             |
 | `iexact`       | `lowerUTF8(field) = lowerUTF8(value)`        | For string fields only             |
+
+The `in` and `not_in` operators raise a `TypeError` if given a string. Pass a list for a single value (`first_name__in=['Robert']`), or a queryset for a subquery:
+```python
+qs = Person.objects_in(database)
+tallest = qs.filter(height__in=qs.aggregate(max_height=F.max(Person.height)))
+```
 
 Counting and Checking Existence
 -------------------------------
@@ -296,8 +302,7 @@ What is parameterized:
   `Person.birthday > date(2000, 1, 1)`, values passed to `update()`).
 - Subqueries used by the queryset (e.g. `first_name__in=other_qs`).
 
-Numbers, booleans, `None` (which still produces `IS NULL`), timezones and raw SQL strings (e.g. `first_name__in="..."`)
-stay inline.
+Numbers, booleans, `None` (which still produces `IS NULL`) and timezones stay inline.
 
 Executors
 ---------

@@ -1,6 +1,17 @@
 Change Log
 ==========
 
+v4.1.0
+----------
+- **Breaking change, security fix**: `__in` and `__not_in` filters raise a `TypeError` if given a string, which was
+  previously inserted into the query as raw SQL and so allowed SQL injection. Pass a list or tuple of values, or a
+  queryset for a subquery: e.g. replace `height__in="SELECT max(height) FROM $table"` with
+  `height__in=qs.aggregate(max_height=F.max(Person.height))`
+- **Security fix**: a quote in the value of a `contains`, `startswith`, `endswith`, `icontains`, `istartswith` or
+  `iendswith` filter could end the SQL string, allowing SQL injection. Parameterized querysets were not affected
+- bugfix: these filters did not match values containing non-ASCII or control characters (e.g. `É` or a newline), unless
+  the queryset was parameterized
+
 v4.0.1
 ----------
 - bugfix: `select_rows`, and `select` without a model class, failed for enums with labels containing anything other than
