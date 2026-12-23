@@ -5,8 +5,12 @@ import importlib
 import pkgutil
 import re
 from datetime import date, datetime, timedelta, tzinfo
+from enum import Enum
 from inspect import isclass
+from ipaddress import IPv4Address, IPv6Address
+from numbers import Number
 from typing import TYPE_CHECKING, NamedTuple
+from uuid import UUID
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -56,7 +60,8 @@ def arg_to_sql(arg: Any) -> str:
     """
     Converts a function argument to SQL string according to its type.
     Supports functions, model fields, strings, dates, datetimes, timedeltas, booleans,
-    None, numbers, timezones, arrays/iterables.
+    None, numbers, timezones, UUIDs, IP addresses, enums (by name, or by value if they are numeric) and
+    arrays/iterables. Raises a `TypeError` for anything else.
     """
     from clickhouse_orm import DateTimeField, F, Field, QuerySet, StringField
     from clickhouse_orm.params import active_params
@@ -78,6 +83,16 @@ def arg_to_sql(arg: Any) -> str:
         return "toIntervalSecond(%d)" % int(arg.total_seconds())
     if isinstance(arg, bool):
         return str(int(arg))
+    if isinstance(arg, Enum):
+        return arg_to_sql(arg.value if isinstance(arg, Number) else arg.name)
+    if isinstance(arg, Number):
+        return str(arg)
+    if isinstance(arg, UUID):
+        return "toUUID(%s)" % arg_to_sql(str(arg))
+    if isinstance(arg, IPv4Address):
+        return "toIPv4(%s)" % arg_to_sql(str(arg))
+    if isinstance(arg, IPv6Address):
+        return "toIPv6(%s)" % arg_to_sql(str(arg))
     if isinstance(arg, tzinfo):
         return StringField().to_db_string(arg.tzname(None))
     if arg is None:
@@ -88,7 +103,7 @@ def arg_to_sql(arg: Any) -> str:
         return "(" + comma_join(arg_to_sql(x) for x in arg) + ")"
     if is_iterable(arg):
         return "[" + comma_join(arg_to_sql(x) for x in arg) + "]"
-    return str(arg)
+    raise TypeError("Unsupported SQL argument of type %s: %r" % (type(arg).__name__, arg))
 
 
 def split_tsv(line: bytes | str) -> list[str]:

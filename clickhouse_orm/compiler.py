@@ -39,7 +39,7 @@ class ServerCapabilities:
 
 def quote_identifier(name: str) -> str:
     """Wraps an identifier (database, table, column name) in backticks."""
-    return "`%s`" % name
+    return "`%s`" % name.replace("\\", "\\\\").replace("`", "\\`")
 
 
 def qualified_name(db_name: str, table_name: str) -> str:

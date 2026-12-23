@@ -298,7 +298,7 @@ What is parameterized:
   other `LIKE` operators, `__iexact`). Parameters are typed like the field, so e.g. a `Float32Field` is compared with
   a `Float32` value. Note that inlined float literals are `Float64`, so filters on `Float32` fields can match
   slightly differently in the two modes (the parameterized comparison is exact at the column's precision).
-- String, date and datetime arguments of functions (`F.equals(Person.first_name, name)`,
+- String, date, datetime, UUID, IP address and enum arguments of functions (`F.equals(Person.first_name, name)`,
   `Person.birthday > date(2000, 1, 1)`, values passed to `update()`).
 - Subqueries used by the queryset (e.g. `first_name__in=other_qs`).
 

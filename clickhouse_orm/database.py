@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 
 import pytz
 
-from .compiler import ServerCapabilities, qualified_name, substitute
+from .compiler import ServerCapabilities, qualified_name, quote_identifier, substitute
 from .driver import Driver, RequestsDriver
 from .exceptions import DatabaseException, ServerError
 from .models import ModelBase
 from .params import encode_params
-from .utils import Page, import_submodules
+from .utils import Page, escape, import_submodules
 
 if TYPE_CHECKING:
     from .codec import Codec
@@ -108,14 +108,14 @@ class Database:
         """
         Creates the database on the ClickHouse server if it does not already exist.
         """
-        self._send("CREATE DATABASE IF NOT EXISTS `%s`" % self.db_name)
+        self._send("CREATE DATABASE IF NOT EXISTS %s" % quote_identifier(self.db_name))
         self.db_exists = True
 
     def drop_database(self):
         """
         Deletes the database on the ClickHouse server.
         """
-        self._send("DROP DATABASE `%s`" % self.db_name)
+        self._send("DROP DATABASE %s" % quote_identifier(self.db_name))
         self.db_exists = False
 
     def create_table(self, model_class):
@@ -141,8 +141,8 @@ class Database:
         Checks whether a table for the given model class already exists.
         Note that this only checks for existence of a table with the expected name.
         """
-        sql = "SELECT count() FROM system.tables WHERE database = '%s' AND name = '%s'"
-        return self._scalar(sql % (self.db_name, model_class.table_name())) == "1"
+        sql = "SELECT count() FROM system.tables WHERE database = %s AND name = %s"
+        return self._scalar(sql % (escape(self.db_name), escape(model_class.table_name()))) == "1"
 
     def get_model_for_table(self, table_name, system_table=False):
         """
@@ -398,7 +398,7 @@ class Database:
         return tuple(int(n) for n in ver.split(".") if n.isdigit()) if as_tuple else ver
 
     def _is_existing_database(self):
-        return self._scalar("SELECT count() FROM system.databases WHERE name = '%s'" % self.db_name) == "1"
+        return self._scalar("SELECT count() FROM system.databases WHERE name = %s" % escape(self.db_name)) == "1"
 
     def _is_connection_readonly(self):
         return self._scalar("SELECT value FROM system.settings WHERE name = 'readonly'") != "0"

@@ -7,6 +7,15 @@ v4.1.0
   previously inserted into the query as raw SQL and so allowed SQL injection. Pass a list or tuple of values, or a
   queryset for a subquery: e.g. replace `height__in="SELECT max(height) FROM $table"` with
   `height__in=qs.aggregate(max_height=F.max(Person.height))`
+- **Breaking change, security fix**: the parameters of parametric functions (`F.quantile*` and `F.topK*`) must be numbers,
+  otherwise a `TypeError` is raised. Strings were previously inserted into the query as raw SQL and so allowed SQL
+  injection. Convert numeric strings first: e.g. replace `F.quantile("0.9")` with `F.quantile(0.9)`
+- **Breaking change, security fix**: function arguments (including values passed to `update`) of unsupported types raise a
+  `TypeError`. They were previously converted with `str` and inserted into the query unescaped
+- **Security fix**: database names are now escaped everywhere, including in the checks made when creating a `Database`.
+  The `db_explorer` example responds with "404 Not Found" for database names which do not exist
+- UUIDs, IP addresses and enums can be used as function arguments, e.g. `F.IPv4NumToString(IPv4Address("1.2.3.4"))`. These
+  previously generated invalid SQL. Enums are passed by name, or by value if they are numeric (e.g. an `IntEnum`)
 - **Security fix**: a quote in the value of a `contains`, `startswith`, `endswith`, `icontains`, `istartswith` or
   `iendswith` filter could end the SQL string, allowing SQL injection. Parameterized querysets were not affected
 - bugfix: these filters did not match values containing non-ASCII or control characters (e.g. `É` or a newline), unless

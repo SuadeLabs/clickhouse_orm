@@ -5,10 +5,11 @@ https://clickhouse.tech/docs/en/system_tables/
 
 from __future__ import annotations
 
+from .compiler import qualified_name
 from .database import Database
 from .fields import DateTimeField, StringField, UInt8Field, UInt32Field, UInt64Field
 from .models import Model
-from .utils import comma_join
+from .utils import comma_join, escape
 
 
 class SystemPart(Model):
@@ -73,7 +74,8 @@ class SystemPart(Model):
         operation = operation.upper()
         assert operation in self.OPERATIONS, "operation must be in [%s]" % comma_join(self.OPERATIONS)
 
-        sql = "ALTER TABLE `%s`.`%s` %s PARTITION %s" % (self._database.db_name, self.table, operation, self.partition)
+        table_ref = qualified_name(self._database.db_name, self.table)
+        sql = "ALTER TABLE %s %s PARTITION %s" % (table_ref, operation, self.partition)
         if from_part is not None:
             sql += " FROM %s" % from_part
         self._database.raw(sql, settings=settings, stream=False)
@@ -145,8 +147,8 @@ class SystemPart(Model):
             conditions += " AND"
         field_names = ",".join(cls.fields())
         return database.select(
-            "SELECT %s FROM `system`.%s WHERE %s database='%s'"
-            % (field_names, cls.table_name(), conditions, database.db_name),
+            "SELECT %s FROM `system`.%s WHERE %s database=%s"
+            % (field_names, cls.table_name(), conditions, escape(database.db_name)),
             model_class=cls,
         )
 
