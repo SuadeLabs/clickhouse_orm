@@ -215,6 +215,15 @@ class TupleFieldUnitTest(unittest.TestCase):
             [(None, "DateTime('UTC')"), (None, "Nullable(String)"), (None, "Tuple(x UInt8)")],
         )
         self.assertEqual(parse_tuple_type("Tuple()"), [])
+        # Quoted strings and names can contain separators, quotes and escapes
+        self.assertEqual(
+            parse_tuple_type(r"Tuple(Enum8('a\\' = 1, 'b\'(' = 2), UInt8)"),
+            [(None, r"Enum8('a\\' = 1, 'b\'(' = 2)"), (None, "UInt8")],
+        )
+        self.assertEqual(
+            parse_tuple_type(r"Tuple(`a,b` UInt8, `c'd` String, `e(f` UInt8, `g\`,h` UInt8)"),
+            [("a,b", "UInt8"), ("c'd", "String"), ("e(f", "UInt8"), ("g`,h", "UInt8")],
+        )
 
     def test_parse_array(self):
         self.assertEqual(parse_array("(1,'a\\'b',NULL)"), ["1", "a'b", None])

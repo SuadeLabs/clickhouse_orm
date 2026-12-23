@@ -43,6 +43,11 @@ def unescape(value: str) -> str | None:
     return codecs.escape_decode(value)[0].decode("utf-8")
 
 
+def unescape_quoted(text: str) -> str:
+    """Unescapes the text between the quotes of a quoted string or identifier."""
+    return codecs.escape_decode(text.encode("utf-8"))[0].decode("utf-8")
+
+
 def string_or_func(obj):
     return obj.to_sql() if hasattr(obj, "to_sql") else obj
 
@@ -130,7 +135,7 @@ def parse_array(array_string: str) -> list[Any]:
             match = _QUOTED_ITEM.match(array_string, pos, end)
             if match is None:
                 raise ValueError('Invalid array string: "%s"' % array_string)
-            values.append(codecs.escape_decode(match.group(1).encode("utf-8"))[0].decode("utf-8"))
+            values.append(unescape_quoted(match.group(1)))
             pos = match.end()
         elif char in _CLOSING_BRACKETS:
             item_end = _composite_end(array_string, pos, end)
@@ -184,13 +189,22 @@ def _composite_end(text: str, start: int, end: int) -> int:
 
 
 def split_type_args(args: str) -> list[str]:
-    """Splits the arguments of a parametric type, e.g. `"sum, Array(UInt8)"`, on top-level commas."""
-    parts, depth, start, quoted = [], 0, 0, False
+    """Splits the arguments of a parametric type, e.g. `"sum, Array(UInt8)"`, on top-level commas.
+
+    Commas and parentheses inside quoted strings (e.g. enum labels) and backticked names are ignored.
+    """
+    parts, depth, start = [], 0, 0
+    quote, escaped = None, False
     for i, char in enumerate(args):
-        if char == "'" and (i == 0 or args[i - 1] != "\\"):
-            quoted = not quoted
-        elif quoted:
-            continue
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in "'`":
+            quote = char
         elif char == "(":
             depth += 1
         elif char == ")":
@@ -205,6 +219,10 @@ def split_type_args(args: str) -> list[str]:
 _TUPLE_ELEMENT_NAME = re.compile(r"(`(?:[^`\\]|\\.)*`|[A-Za-z_][A-Za-z0-9_]*)\s+(\S.*)", re.DOTALL)
 
 
+def _unescape_backtick(match: re.Match[str]) -> str:
+    return "`" if match.group(1) == "`" else match.group()
+
+
 def parse_tuple_type(db_type: str) -> list[tuple[str | None, str]]:
     """
     Returns the `(name, type)` pairs of the elements of a `Tuple` type, with `None` names for unnamed elements.
@@ -217,7 +235,8 @@ def parse_tuple_type(db_type: str) -> list[tuple[str | None, str]]:
         if match:
             name = match.group(1)
             if name.startswith("`"):
-                name = codecs.escape_decode(name[1:-1].encode("utf-8"))[0].decode("utf-8")
+                # escape_decode does not support escaped backticks
+                name = unescape_quoted(re.sub(r"\\(.)", _unescape_backtick, name[1:-1], flags=re.DOTALL))
             elements.append((name, match.group(2)))
         else:
             elements.append((None, element))

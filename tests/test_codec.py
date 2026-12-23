@@ -13,6 +13,7 @@ from clickhouse_orm.engines import Memory
 from clickhouse_orm.fields import DateTimeField, Int32Field, StringField
 from clickhouse_orm.funcs import F
 from clickhouse_orm.models import Model
+from clickhouse_orm.utils import escape
 
 from .base_test_with_data import Person, TestCaseWithData
 
@@ -81,6 +82,11 @@ class TSVCodecTestCase(unittest.TestCase):
         (row,) = self.codec.decode(_response(lines))
         self.assertEqual((row.x, row.y), (5, "hello"))
         self.assertNotIsInstance(row, Row)
+
+    def test_decode_ad_hoc_model_enum_labels(self):
+        lines = [b"country", b"Enum16(\\'US-CA\\' = 1, \\'US-WI\\' = 2)", b"US-WI"]
+        (row,) = self.codec.decode(_response(lines))
+        self.assertEqual((row.country.name, row.country.value), ("US-WI", 2))
 
     def test_decode_timezone(self):
         lines = [b"ts", b"DateTime", b"2020-01-01 12:00:00"]
@@ -178,6 +184,25 @@ class TSVCodecRowsTestCase(unittest.TestCase):
         self.assertEqual(single, (1,))
         # Elements of types which the TSV codec cannot parse are returned as text
         self.assertEqual(unsupported, ("{'k':1}",))
+
+    def test_enum_labels(self):
+        lines = [b"country", b"Enum16(\\'US-CA\\' = 1, \\'US-WI\\' = 2)", b"US-WI"]
+        self.assertEqual(list(TSVCodec().decode_rows(_response(lines))), [("US-WI",)])
+        # Labels made of word characters only must not hide the others
+        lines = [b"country", b"Enum8(\\'FR\\' = 1, \\'US-WI\\' = 2)", b"FR", b"US-WI"]
+        self.assertEqual(list(TSVCodec().decode_rows(_response(lines))), [("FR",), ("US-WI",)])
+
+    def test_special_enum_labels(self):
+        # Includes labels which are not valid member names of a Python Enum
+        labels = ["a'b", "a\\", "a,b", "a(b", "a)b", "a\tb", "a\nb", "x' = 5, 'y", "", "mro", "__x__", "_ignore_"]
+        for label in labels:
+            enum_type = "Enum8(%s = 1, 'other' = 2)" % escape(label)
+            types = [enum_type, "Nullable(%s)" % enum_type, "Array(%s)" % enum_type, "Tuple(%s, UInt8)" % enum_type]
+            cells = [escape(label, quote=False)] * 2 + ["[%s]" % escape(label), "(%s,3)" % escape(label)]
+            lines = ["a\tb\tc\td", "\t".join(escape(t, quote=False) for t in types), "\t".join(cells)]
+            with self.subTest(label=label):
+                result = TSVCodec().decode_rows(_response([line.encode() for line in lines]))
+                self.assertEqual(list(result), [(label, label, [label], (label, 3))])
 
     def test_explicit_timezone_column(self):
         lines = [b"dt", b"DateTime(\\'Asia/Tokyo\\')", b"2020-01-01 12:00:00"]
