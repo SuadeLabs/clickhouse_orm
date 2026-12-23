@@ -110,6 +110,8 @@ class Person(Model):
 suzy = Person(first_name='Suzy', last_name='Jones', gender=Gender.female)
 ```
 
+When a query is run without a model class, or a model is created by `get_model_for_table`, a Python `Enum` is created from the column's type. A few labels which are valid in ClickHouse cannot be the name of an `Enum` member, such as an empty string, `mro` or names like `_x_` and `__x__`, and raise a `NotImplementedError`. Use [select_rows](models_and_databases.md#reading-rows) to read such columns, since it returns enum values as strings.
+
 Working with array fields
 -------------------------
 

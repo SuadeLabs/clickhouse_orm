@@ -1,6 +1,15 @@
 Change Log
 ==========
 
+v4.0.1
+----------
+- bugfix: `select_rows`, and `select` without a model class, failed for enums with labels containing anything other than
+  word characters and spaces (e.g. `US-CA`). `select_rows` now supports every label
+- `Model.create_ad_hoc_field` raises `NotImplementedError` for enum labels which cannot be the name of a Python `Enum`
+  member (e.g. an empty string or `mro`), which affects `select` without a model class and `get_model_for_table`
+- bugfix: `Tuple` types were not parsed correctly when they contained an enum label ending with a backslash, or a
+  backticked element name containing a comma, parenthesis or quote
+
 v4.0.0
 ----------
 - All HTTP I/O now goes through a pluggable `Driver` (`clickhouse_orm.driver`); `Database.driver` defaults to `RequestsDriver`

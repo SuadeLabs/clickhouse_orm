@@ -4,6 +4,7 @@ import datetime
 import re
 from calendar import timegm
 from decimal import Decimal, localcontext
+from enum import Enum
 from ipaddress import IPv4Address, IPv6Address
 from logging import getLogger
 from uuid import UUID
@@ -13,7 +14,7 @@ from pytz import BaseTzInfo
 
 from .compiler import resolve_ddl_target
 from .funcs import F, FunctionOperatorsMixin
-from .utils import comma_join, escape, get_subclass_names, parse_array, string_or_func
+from .utils import comma_join, escape, get_subclass_names, parse_array, string_or_func, unescape_quoted
 
 logger = getLogger("clickhouse_orm")
 
@@ -484,6 +485,19 @@ class Decimal128Field(DecimalField):
         self.db_type = "Decimal128(%d)" % scale
 
 
+_ENUM_MEMBER = re.compile(r"'((?:[^'\\]|\\.)*)'\s*=\s*(-?\d+)", re.DOTALL)
+
+
+def _create_ad_hoc_enum(members):
+    """Returns an `Enum` with exactly the given members, or `None` if Python does not support some of their names."""
+    try:
+        enum_cls = Enum("AdHocEnum", members)
+    except (TypeError, ValueError):
+        return None
+    # Some reserved names (e.g. "__x__") do not raise an error, but become attributes instead of members
+    return enum_cls if list(enum_cls.__members__) == list(members) else None
+
+
 class BaseEnumField(Field):
     """
     Abstract base class for all enum-type fields.
@@ -526,15 +540,17 @@ class BaseEnumField(Field):
     def create_ad_hoc_field(cls, db_type):
         """
         Give an SQL column description such as "Enum8('apple' = 1, 'banana' = 2, 'orange' = 3)"
-        this method returns a matching enum field.
+        this method returns a matching enum field. Raises `NotImplementedError` if a label cannot be the name of a
+        Python enum member (e.g. an empty string).
         """
-        import re
-        from enum import Enum
-
-        members = {}
-        for match in re.finditer(r"'([\w ]+)' = (-?\d+)", db_type):
-            members[match.group(1)] = int(match.group(2))
-        enum_cls = Enum("AdHocEnum", members)
+        members = {unescape_quoted(label): int(value) for label, value in _ENUM_MEMBER.findall(db_type)}
+        enum_cls = _create_ad_hoc_enum(members)
+        if enum_cls is None:
+            invalid = [label for label, value in members.items() if _create_ad_hoc_enum({label: value}) is None]
+            raise NotImplementedError(
+                "Enum labels %s cannot be represented by a Python Enum. Use select_rows to read them as strings"
+                % comma_join(map(repr, invalid))
+            )
         field_class = Enum8Field if db_type.startswith("Enum8") else Enum16Field
         return field_class(enum_cls)
 

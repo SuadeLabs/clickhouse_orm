@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import pytz
 
 from .compiler import quote_identifier
-from .fields import BaseEnumField
 from .models import Model, ModelBase
 from .utils import parse_array, parse_tsv, parse_tuple_type, split_type_args, unescape
 
@@ -223,7 +222,8 @@ def _row_converter(db_type: str, timezone: datetime.tzinfo) -> Callable[[bytes],
             return _row_converter(db_type[len(wrapper) : -1], timezone)
     if db_type.startswith("SimpleAggregateFunction("):
         return _row_converter(split_type_args(db_type[24:-1])[1], timezone)
-    if db_type == "String" or db_type.startswith(_TEXT_TYPE_PREFIXES):
+    # Enum values are written as their label, which is returned as is
+    if db_type == "String" or db_type.startswith(("Enum8(", "Enum16(", *_TEXT_TYPE_PREFIXES)):
         return _decode_string
     if db_type.startswith("FixedString("):
         return lambda value: _decode_string(value.rstrip(b"\0"))
@@ -251,8 +251,6 @@ def _row_converter(db_type: str, timezone: datetime.tzinfo) -> Callable[[bytes],
     except (NotImplementedError, AssertionError):
         # Unsupported types (e.g. Map or Dynamic) are rejected by the field classes with either exception
         return _decode_string
-    if isinstance(field, BaseEnumField):
-        return lambda value: field.to_python(value.decode(), timezone).name
     # Datetimes are naive, unless the column has a timezone (which the ad-hoc field then has too)
     return lambda value: field.to_python(value.decode(), timezone)
 
