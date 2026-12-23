@@ -5,10 +5,11 @@ https://clickhouse.tech/docs/en/system_tables/
 
 from __future__ import annotations
 
+from .compiler import qualified_name
 from .database import Database
 from .fields import DateTimeField, StringField, UInt8Field, UInt32Field, UInt64Field
 from .models import Model
-from .utils import comma_join
+from .utils import comma_join, escape
 
 
 class SystemPart(Model):
@@ -27,6 +28,7 @@ class SystemPart(Model):
     table = StringField()  # Name of the table that this part belongs to.
     engine = StringField()  # Name of the table engine, without parameters.
     partition = StringField()  # Name of the partition, in the format YYYYMM.
+    partition_id = StringField()  # ID of the partition, which is safe to use in queries, unlike its name.
     name = StringField()  # Name of the part.
 
     # This field is present in the docs (https://clickhouse.tech/docs/en/single/index.html#system-parts),
@@ -73,9 +75,11 @@ class SystemPart(Model):
         operation = operation.upper()
         assert operation in self.OPERATIONS, "operation must be in [%s]" % comma_join(self.OPERATIONS)
 
-        sql = "ALTER TABLE `%s`.`%s` %s PARTITION %s" % (self._database.db_name, self.table, operation, self.partition)
+        table_ref = qualified_name(self._database.db_name, self.table)
+        # The partition's name is not used, since it is unquoted for a single String column: it could contain SQL
+        sql = "ALTER TABLE %s %s PARTITION ID %s" % (table_ref, operation, escape(self.partition_id))
         if from_part is not None:
-            sql += " FROM %s" % from_part
+            sql += " FROM %s" % escape(from_part)
         self._database.raw(sql, settings=settings, stream=False)
 
     def detach(self, settings=None):
@@ -145,8 +149,8 @@ class SystemPart(Model):
             conditions += " AND"
         field_names = ",".join(cls.fields())
         return database.select(
-            "SELECT %s FROM `system`.%s WHERE %s database='%s'"
-            % (field_names, cls.table_name(), conditions, database.db_name),
+            "SELECT %s FROM `system`.%s WHERE %s database=%s"
+            % (field_names, cls.table_name(), conditions, escape(database.db_name)),
             model_class=cls,
         )
 

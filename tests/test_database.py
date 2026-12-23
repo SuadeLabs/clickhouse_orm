@@ -9,6 +9,7 @@ from clickhouse_orm.fields import DateField, DateTimeField, Float32Field, Int32F
 from clickhouse_orm.funcs import F
 from clickhouse_orm.models import Model
 from clickhouse_orm.query import Q
+from clickhouse_orm.system_models import SystemPart
 
 from .base_test_with_data import Person, TestCaseWithData, data
 
@@ -224,6 +225,26 @@ class DatabaseTestCase(TestCaseWithData):
             # Drop the database
             db.drop_database()
             self.assertFalse(db.db_exists)
+
+    def test_special_chars_in_db_name(self):
+        db = Database("test'`\\db")
+        try:
+            self.assertTrue(db.db_exists)
+            self.assertTrue(Database(db.db_name, autocreate=False).db_exists)
+            self.assertFalse(db.does_table_exist(Person))
+            db.create_table(Person)
+            self.assertTrue(db.does_table_exist(Person))
+            db.insert(self._sample_data())
+            self.assertEqual(Person.objects_in(db).count(), len(data))
+            self.assertEqual({part.table for part in SystemPart.get(db)}, {"person"})
+        finally:
+            db.drop_database()
+        self.assertFalse(Database(db.db_name, autocreate=False).db_exists)
+
+    def test_db_name_injection(self):
+        # Would be reported as an existing database if the name was not escaped
+        db = Database("' OR name = 'system", autocreate=False)
+        self.assertFalse(db.db_exists)
 
     def test_preexisting_db(self):
         db = Database(self.database.db_name, autocreate=False)

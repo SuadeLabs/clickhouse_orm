@@ -52,6 +52,7 @@ class SubstituteTestCase(unittest.TestCase):
 
     def test_names(self):
         self.assertEqual(qualified_name("db", "t"), "`db`.`t`")
+        self.assertEqual(qualified_name("d`b", "t\\"), r"`d\`b`.`t\\`")
         self.assertEqual(model_table_ref("db", SimpleModel), "`db`.`simplemodel`")
 
 

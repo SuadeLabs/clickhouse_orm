@@ -4,7 +4,9 @@ import logging
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from enum import Enum, IntEnum
 from ipaddress import IPv4Address, IPv6Address
+from uuid import UUID
 
 import pytest
 import pytz
@@ -717,8 +719,6 @@ class FuncsTestCase(TestCaseWithData):
         self._test_func(F.bitmaskToList(18))
 
     def test_uuid_functions(self):
-        from uuid import UUID
-
         uuid = self._test_func(F.generateUUIDv4())
         self.assertEqual(type(uuid), UUID)
         s = str(uuid)
@@ -849,6 +849,44 @@ class FuncsTestCase(TestCaseWithData):
         self._test_aggr(F.topKWeightedOrDefault(3)(Person.height, weight_expr))
         self._test_aggr(F.topKWeightedIf(3)(Person.height, weight_expr, Person.last_name > "H"))
         self._test_aggr(F.topKWeightedOrDefaultIf(3)(Person.height, weight_expr, Person.last_name > "H"))
+
+    def test_ip_uuid_and_enum_arguments(self):
+        Color = Enum("Color", {"it's": 1})
+        Level = IntEnum("Level", {"high": 3})
+        # Not toString, since older servers (e.g. 21.3) return the address's underlying number or bytes
+        self._test_func(F.IPv4NumToString(IPv4Address("1.2.3.4")), "1.2.3.4")
+        self._test_func(F.IPv6NumToString(IPv6Address("2001:db8::1")), "2001:db8::1")
+        self._test_func(F.toString(UUID(int=1)), str(UUID(int=1)))
+        self._test_func(F.toString(Color["it's"]), "it's")
+        self._test_func(F.plus(Level.high, 1), 4)
+        self._test_func(F.toString(Decimal("1.5")), "1.5")
+        ips = [IPv4Address("1.2.3.4"), IPv4Address("1.2.3.5")]
+        self._test_func(F._in(F.toIPv4("1.2.3.4"), ips), 1)
+
+    def test_arguments_are_escaped(self):
+        # The scope ID of an IPv6 address can contain anything except for a percent sign
+        func = F.toString(IPv6Address("::1%') OR 1=1 --"))
+        self.assertEqual(func.to_sql(), r"toString(toIPv6('::1%\') OR 1=1 --'))")
+
+    def test_unsupported_arguments(self):
+        class Unsupported:
+            def __str__(self):
+                return "1) OR (1=1"
+
+        for arg in (Unsupported(), [Unsupported()], (1, Unsupported())):
+            with self.subTest(arg=arg):
+                with self.assertRaisesRegex(TypeError, "Unsupported"):
+                    F.toString(arg).to_sql()
+
+    def test_parametric_funcs_reject_non_numbers(self):
+        for name in ("quantile", "quantileIf", "quantiles", "topK", "topKWeightedOrDefaultIf"):
+            for value in ("0.9", "0.5)(height), (SELECT 1), quantile(0.5", None, [0.9], Person.height):
+                with self.subTest(name=name, value=value):
+                    with self.assertRaisesRegex(TypeError, name + " "):
+                        getattr(F, name)(0.5, value)
+
+    def test_parametric_funcs_accept_decimal(self):
+        self.assertEqual(F.quantile(Decimal("0.9"))(Person.height).to_sql(), "quantile(0.9)(`height`)")
 
     def test_null_funcs(self):
         self._test_func(F.ifNull(17, 18), 17)

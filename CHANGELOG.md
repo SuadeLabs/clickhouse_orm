@@ -1,6 +1,35 @@
 Change Log
 ==========
 
+v4.1.0
+----------
+- **Breaking change, security fix**: `__in` and `__not_in` filters raise a `TypeError` if given a string, which was
+  previously inserted into the query as raw SQL and so allowed SQL injection. Pass a list or tuple of values, or a
+  queryset for a subquery: e.g. replace `height__in="SELECT max(height) FROM $table"` with
+  `height__in=qs.aggregate(max_height=F.max(Person.height))`
+- **Breaking change, security fix**: the parameters of parametric functions (`F.quantile*` and `F.topK*`) must be numbers,
+  otherwise a `TypeError` is raised. Strings were previously inserted into the query as raw SQL and so allowed SQL
+  injection. Convert numeric strings first: e.g. replace `F.quantile("0.9")` with `F.quantile(0.9)`
+- **Breaking change, security fix**: function arguments (including values passed to `update`) of unsupported types raise a
+  `TypeError`. They were previously converted with `str` and inserted into the query unescaped
+- **Security fix**: database names are now escaped everywhere, including in the checks made when creating a `Database`.
+  The `db_explorer` example responds with "404 Not Found" for database names which do not exist
+- **Security fix**: `SystemPart` operations (`drop`, `detach`, `attach`, `freeze` and `fetch`) identify the partition by
+  its ID. Its name was previously inserted into the query as raw SQL, so in a table partitioned by a single `String`
+  column, a row with the value `ALL` could make `drop` delete every partition. These operations also failed for tables
+  partitioned by a single `String` or `Date` column
+- **Breaking change**: `SystemPart.fetch` quotes and escapes `zookeeper_path`, so it must be passed without quotes: e.g.
+  replace `part.fetch("'/clickhouse/tables/01/visits'")` with `part.fetch("/clickhouse/tables/01/visits")`
+- **Breaking change, security fix**: `NullableField` no longer converts the string `\N` to `None`. An untrusted value could
+  turn an equality filter into `IS NULL`, and the string was inserted, and read into models, as NULL. Use `None` for
+  NULL, and unescape TSV text before passing it to `NullableField.to_python`
+- UUIDs, IP addresses and enums can be used as function arguments, e.g. `F.IPv4NumToString(IPv4Address("1.2.3.4"))`. These
+  previously generated invalid SQL. Enums are passed by name, or by value if they are numeric (e.g. an `IntEnum`)
+- **Security fix**: a quote in the value of a `contains`, `startswith`, `endswith`, `icontains`, `istartswith` or
+  `iendswith` filter could end the SQL string, allowing SQL injection. Parameterized querysets were not affected
+- bugfix: these filters did not match values containing non-ASCII or control characters (e.g. `É` or a newline), unless
+  the queryset was parameterized
+
 v4.0.1
 ----------
 - bugfix: `select_rows`, and `select` without a model class, failed for enums with labels containing anything other than

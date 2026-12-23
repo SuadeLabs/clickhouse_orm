@@ -69,6 +69,7 @@ F.topK(5)(Person.last_name)
 # Find 90th, 95th and 99th percentile of heights
 F.quantiles(0.9, 0.95, 0.99)(Person.height)
 ```
+The parameters must be numbers: anything else, including a numeric string such as `'0.9'`, raises a `TypeError`.
 
 ### Creating new "functions"
 

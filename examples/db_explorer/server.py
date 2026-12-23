@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 
 from charts import bytes_formatter, columns_piechart, number_formatter, tables_piechart
-from flask import Flask, render_template
+from flask import Flask, abort, render_template
 
 from clickhouse_orm import Database, F
 
@@ -29,7 +29,7 @@ def database_view(db_name):
     """
     A view that displays information about a single database.
     """
-    db = _get_db(db_name)
+    db = _get_existing_db(db_name)
     # Get all the tables in the database, by aggregating information from system.columns
     ColumnsTable = db.get_model_for_table("columns", system_table=True)
     tables = (
@@ -58,7 +58,7 @@ def table_view(db_name, tbl_name):
     """
     A view that displays information about a single table.
     """
-    db = _get_db(db_name)
+    db = _get_existing_db(db_name)
     # Get table information from system.tables
     TablesTable = db.get_model_for_table("tables", system_table=True)
     tbl_info = TablesTable.objects_in(db).filter(database=db_name, name=tbl_name)[0]
@@ -77,6 +77,18 @@ def table_view(db_name, tbl_name):
         columns=columns,
         piechart=columns_piechart(db, tbl_name, "data_compressed_bytes", value_formatter=bytes_formatter),
     )
+
+
+def _get_existing_db(db_name):
+    """
+    Returns a Database instance for a name taken from the URL, or responds with "404 Not Found"
+    if there is no such database. The name is untrusted, so check it before connecting with it.
+    """
+    system_db = _get_db("system")
+    DatabasesTable = system_db.get_model_for_table("databases", system_table=True)
+    if not DatabasesTable.objects_in(system_db).filter(name=db_name).count():
+        abort(404)
+    return _get_db(db_name)
 
 
 def _get_db(db_name):

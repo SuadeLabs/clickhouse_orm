@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from functools import wraps
 from inspect import Parameter, signature
+from numbers import Number
 from types import FunctionType
 
 from .query import Cond, QuerySet
@@ -69,11 +70,15 @@ def with_utf8_support(func):
 def parametric(func):
     """
     Decorates a function to convert it to a parametric function, such
-    as `quantile(level)(expr)`.
+    as `quantile(level)(expr)`. The parameters must be numbers, since they are not escaped.
     """
 
     @wraps(func)
     def wrapper(*parameters):
+        for parameter in parameters:
+            if not isinstance(parameter, Number):
+                raise TypeError("%s parameters must be numbers, not %s" % (func.__name__, type(parameter).__name__))
+
         @wraps(func)
         def inner(*args, **kwargs):
             f = func(*args, **kwargs)
