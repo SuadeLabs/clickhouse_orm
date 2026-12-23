@@ -8,6 +8,7 @@ import pytz
 from clickhouse_orm.database import Database
 from clickhouse_orm.engines import MergeTree
 from clickhouse_orm.fields import (
+    ArrayField,
     BaseFloatField,
     BaseIntField,
     DateField,
@@ -18,6 +19,7 @@ from clickhouse_orm.fields import (
     Int16Field,
     Int32Field,
     Int64Field,
+    LowCardinalityField,
     NullableField,
     StringField,
     UInt8Field,
@@ -26,7 +28,7 @@ from clickhouse_orm.fields import (
     UInt64Field,
 )
 from clickhouse_orm.models import Model
-from clickhouse_orm.utils import comma_join
+from clickhouse_orm.utils import comma_join, unescape
 
 
 class NullableFieldsTest(unittest.TestCase):
@@ -51,47 +53,44 @@ class NullableFieldsTest(unittest.TestCase):
             "1970-01-17 00:00:17",
             "0000-00-00 00:00:00",
             0,
-            "\\N",
+            None,
         ):
             dt = f.to_python(value, pytz.utc)
-            if value == "\\N":
+            if value is None:
                 self.assertIsNone(dt)
             else:
                 self.assertIsInstance(dt, datetime)
             # Verify that conversion to and from db string does not change value
-            dt2 = f.to_python(f.to_db_string(dt, quote=False), pytz.utc)
+            dt2 = f.to_python(unescape(f.to_db_string(dt, quote=False)), pytz.utc)
             self.assertEqual(dt, dt2)
         # Invalid values
-        for value in ("nope", "21/7/1999", 0.5):
+        for value in ("nope", "21/7/1999", 0.5, "\\N"):
             with self.assertRaises(ValueError):
                 f.to_python(value, pytz.utc)
 
     def test_nullable_uint8_field(self):
         f = NullableField(UInt8Field())
         # Valid values
-        for value in (17, "17", 17.0, "\\N"):
+        for value in (17, "17", 17.0, None):
             python_value = f.to_python(value, pytz.utc)
-            if value == "\\N":
+            if value is None:
                 self.assertIsNone(python_value)
-                self.assertEqual(value, f.to_db_string(python_value))
+                self.assertEqual("\\N", f.to_db_string(python_value))
             else:
                 self.assertEqual(python_value, 17)
 
         # Invalid values
-        for value in ("nope", date.today()):
+        for value in ("nope", date.today(), "\\N"):
             with self.assertRaises(ValueError):
                 f.to_python(value, pytz.utc)
 
     def test_nullable_string_field(self):
         f = NullableField(StringField())
         # Valid values
-        for value in ("\\\\N", "N", "some text", "\\N"):
+        for value in ("\\\\N", "N", "some text", "\\N", None):
             python_value = f.to_python(value, pytz.utc)
-            if value == "\\N":
-                self.assertIsNone(python_value)
-                self.assertEqual(value, f.to_db_string(python_value))
-            else:
-                self.assertEqual(python_value, value)
+            self.assertEqual(python_value, value)
+            self.assertEqual(unescape(f.to_db_string(python_value, quote=False)), value)
 
     def test_isinstance(self):
         for field in (StringField, UInt8Field, Float32Field, DateTimeField):
@@ -180,6 +179,38 @@ class NullableFieldsTest(unittest.TestCase):
         query = "SELECT %s from $db.modelwithnullable ORDER BY date_field" % fields
         results = list(self.database.select(query))
         self._assert_sample_data(results)
+
+    def test_null_marker_text_is_not_null(self):
+        r"""The text `\N` is how NULL is written in TSV, but as a value it is an ordinary string."""
+        self.database.create_table(ModelWithNullableStrings)
+        text = {"id": 1, "string": "\\N", "low_cardinality": "\\N", "array": ["\\N", None]}
+        null = {"id": 2, "string": None, "low_cardinality": None, "array": [None]}
+        self.database.insert([ModelWithNullableStrings(**text), ModelWithNullableStrings(**null)])
+
+        query = "SELECT * FROM $db.modelwithnullablestrings ORDER BY id"
+        for model_class in (ModelWithNullableStrings, None):
+            with self.subTest(model_class=model_class):
+                self.assertEqual([row.to_dict() for row in self.database.select(query, model_class)], [text, null])
+        self.assertEqual(list(self.database.select_rows(query)), [tuple(text.values()), tuple(null.values())])
+
+        queryset = ModelWithNullableStrings.objects_in(self.database)
+        for qs in (queryset, queryset.parameterized()):
+            for name in ("string", "low_cardinality"):
+                with self.subTest(name=name, parameterized=qs is not queryset):
+                    self.assertEqual([row.id for row in qs.filter(**{name: "\\N"})], [1])
+                    self.assertEqual([row.id for row in qs.filter(**{name + "__in": ["\\N"]})], [1])
+                    self.assertEqual([row.id for row in qs.filter(**{name + "__ne": "\\N"})], [])
+                    self.assertEqual([row.id for row in qs.filter(**{name: None})], [2])
+                    self.assertEqual([row.id for row in qs.filter(**{name + "__ne": None})], [1])
+
+
+class ModelWithNullableStrings(Model):
+    id = UInt8Field()
+    string = NullableField(StringField())
+    low_cardinality = LowCardinalityField(NullableField(StringField()))
+    array = ArrayField(NullableField(StringField()))
+
+    engine = MergeTree(order_by=("id",), partition_key=("id",))
 
 
 class ModelWithNullable(Model):

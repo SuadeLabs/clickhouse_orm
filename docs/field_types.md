@@ -180,7 +180,7 @@ action_event = EventData(date=date.today(), comment='', score=None, serie=[1, 2,
 ```
 
 The `extra_null_values` parameter is an iterable of additional values that should be converted
-to `None`.
+to `None`. The string `\N`, which ClickHouse uses for NULL in its text formats, is not treated as `None`.
 
 NOTE: `ArrayField` of `NullableField` is not supported. Also `EnumField` cannot be nullable.
 

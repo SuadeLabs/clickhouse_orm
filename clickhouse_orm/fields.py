@@ -751,7 +751,7 @@ class NullableField(Field):
         super().__init__(default, alias, materialized, readonly=None, codec=codec)
 
     def to_python(self, value, timezone_in_use):
-        if value == "\\N" or value in self._null_values:
+        if value in self._null_values:
             return None
         return self.inner_field.to_python(value, timezone_in_use)
 

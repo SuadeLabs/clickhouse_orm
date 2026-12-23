@@ -20,6 +20,9 @@ v4.1.0
   partitioned by a single `String` or `Date` column
 - **Breaking change**: `SystemPart.fetch` quotes and escapes `zookeeper_path`, so it must be passed without quotes: e.g.
   replace `part.fetch("'/clickhouse/tables/01/visits'")` with `part.fetch("/clickhouse/tables/01/visits")`
+- **Breaking change, security fix**: `NullableField` no longer converts the string `\N` to `None`. An untrusted value could
+  turn an equality filter into `IS NULL`, and the string was inserted, and read into models, as NULL. Use `None` for
+  NULL, and unescape TSV text before passing it to `NullableField.to_python`
 - UUIDs, IP addresses and enums can be used as function arguments, e.g. `F.IPv4NumToString(IPv4Address("1.2.3.4"))`. These
   previously generated invalid SQL. Enums are passed by name, or by value if they are numeric (e.g. an `IntEnum`)
 - **Security fix**: a quote in the value of a `contains`, `startswith`, `endswith`, `icontains`, `istartswith` or
