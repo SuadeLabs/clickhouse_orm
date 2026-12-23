@@ -14,6 +14,12 @@ v4.1.0
   `TypeError`. They were previously converted with `str` and inserted into the query unescaped
 - **Security fix**: database names are now escaped everywhere, including in the checks made when creating a `Database`.
   The `db_explorer` example responds with "404 Not Found" for database names which do not exist
+- **Security fix**: `SystemPart` operations (`drop`, `detach`, `attach`, `freeze` and `fetch`) identify the partition by
+  its ID. Its name was previously inserted into the query as raw SQL, so in a table partitioned by a single `String`
+  column, a row with the value `ALL` could make `drop` delete every partition. These operations also failed for tables
+  partitioned by a single `String` or `Date` column
+- **Breaking change**: `SystemPart.fetch` quotes and escapes `zookeeper_path`, so it must be passed without quotes: e.g.
+  replace `part.fetch("'/clickhouse/tables/01/visits'")` with `part.fetch("/clickhouse/tables/01/visits")`
 - UUIDs, IP addresses and enums can be used as function arguments, e.g. `F.IPv4NumToString(IPv4Address("1.2.3.4"))`. These
   previously generated invalid SQL. Enums are passed by name, or by value if they are numeric (e.g. an `IntEnum`)
 - **Security fix**: a quote in the value of a `contains`, `startswith`, `endswith`, `icontains`, `istartswith` or

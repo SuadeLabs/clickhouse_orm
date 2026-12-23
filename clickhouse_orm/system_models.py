@@ -28,6 +28,7 @@ class SystemPart(Model):
     table = StringField()  # Name of the table that this part belongs to.
     engine = StringField()  # Name of the table engine, without parameters.
     partition = StringField()  # Name of the partition, in the format YYYYMM.
+    partition_id = StringField()  # ID of the partition, which is safe to use in queries, unlike its name.
     name = StringField()  # Name of the part.
 
     # This field is present in the docs (https://clickhouse.tech/docs/en/single/index.html#system-parts),
@@ -75,9 +76,10 @@ class SystemPart(Model):
         assert operation in self.OPERATIONS, "operation must be in [%s]" % comma_join(self.OPERATIONS)
 
         table_ref = qualified_name(self._database.db_name, self.table)
-        sql = "ALTER TABLE %s %s PARTITION %s" % (table_ref, operation, self.partition)
+        # The partition's name is not used, since it is unquoted for a single String column: it could contain SQL
+        sql = "ALTER TABLE %s %s PARTITION ID %s" % (table_ref, operation, escape(self.partition_id))
         if from_part is not None:
-            sql += " FROM %s" % from_part
+            sql += " FROM %s" % escape(from_part)
         self._database.raw(sql, settings=settings, stream=False)
 
     def detach(self, settings=None):

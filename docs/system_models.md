@@ -26,7 +26,7 @@ A partition in a table is data for a single calendar month. Table "system.parts"
 | drop                  | settings=None             | Drops the partition. Settings is a dict of params to pass to http request
 | attach                | settings=None             | Attaches already detached partition. Settings is a dict of params to pass to http request
 | freeze                | settings=None             | Freezes (makes backup) of the partition. Settings is a dict of params to pass to http request
-| fetch                 | settings=None             | Fetches partition. Settings is a dict of params to pass to http request
+| fetch                 | zookeeper_path, settings=None | Fetches partition from the given path in ZooKeeper (without quotes). Settings is a dict of params to pass to http request
 
 Usage example:
 
